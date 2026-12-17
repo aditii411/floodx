@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="FloodX v3 — Real-time 3D flood monitoring, ensemble uncertainty visualization, and multi-agent orchestration">
+    <title>FloodX — Flood Monitoring & Response</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/src/style.css">
+</head>
+<body>
+    <!-- Full-viewport map canvas -->
+    <div id="map-container"></div>
+
+    <!-- Area search (top-center) — type a city → recenter + run the pipeline there -->
+    <div id="area-search" class="glass-panel area-search">
+        <input type="text" id="area-input" placeholder="Search a city or place… (e.g. Kathmandu)"
+               autocomplete="off" spellcheck="false">
+        <button id="area-go" class="area-go" title="Recenter & run simulation">Run here ▸</button>
+    </div>
+
+    <!-- Phase bar (top) -->
+    <div id="phase-bar" class="glass-panel phase-bar">
+        <div class="phase-dot active" data-phase="00">00</div>
+        <div class="phase-connector"></div>
+        <div class="phase-dot" data-phase="01">01</div>
+        <div class="phase-connector"></div>
+        <div class="phase-dot" data-phase="02">02</div>
+        <div class="phase-connector"></div>
+        <div class="phase-dot" data-phase="03">03</div>
+        <div class="phase-connector"></div>
+        <div class="phase-dot" data-phase="04">04</div>
+        <div class="phase-connector"></div>
+        <div class="phase-dot" data-phase="05">05</div>
+        <div class="phase-connector"></div>
+        <div class="phase-dot" data-phase="06">06</div>
+    </div>
+
+    <!-- Metrics bar (top-right) -->
+    <div id="metrics-panel" class="glass-panel metrics-panel">
+        <div class="metric">
+            <span class="metric-label">Population at Risk</span>
+            <span class="metric-value" id="metric-pop">—</span>
+        </div>
+        <div class="metric">
+            <span class="metric-label">Peak ETA</span>
+            <span class="metric-value" id="metric-eta">—</span>
+        </div>
+        <div class="metric">
+            <span class="metric-label">Max Probability</span>
+            <span class="metric-value" id="metric-prob">—</span>
+        </div>
+    </div>
+
+    <!-- Layer panel (left sidebar) -->
+    <div id="layer-panel" class="glass-panel layer-panel">
+        <h3 class="panel-title">Layers</h3>
+        <div class="layer-item" data-layer="floodZones">
+            <input type="checkbox" id="layer-flood" checked><label for="layer-flood">Flood Zones</label>
+            <input type="range" class="opacity-slider" min="0" max="100" value="80" data-layer="floodZones">
+        </div>
+        <div class="layer-item" data-layer="floodDepth">
+            <input type="checkbox" id="layer-depth" checked><label for="layer-depth">Flood Depth 3D</label>
+            <input type="range" class="opacity-slider" min="0" max="100" value="90" data-layer="floodDepth">
+        </div>
+        <div class="layer-item" data-layer="population">
+            <input type="checkbox" id="layer-pop"><label for="layer-pop">Population Risk</label>
+            <input type="range" class="opacity-slider" min="0" max="100" value="70" data-layer="population">
+        </div>
+        <div class="layer-item" data-layer="evacuation">
+            <input type="checkbox" id="layer-evac" checked><label for="layer-evac">Evacuation Arcs</label>
+            <input type="range" class="opacity-slider" min="0" max="100" value="85" data-layer="evacuation">
+        </div>
+        <div class="layer-item" data-layer="spaghetti">
+            <input type="checkbox" id="layer-spag"><label for="layer-spag">Ensemble Spaghetti</label>
+            <input type="range" class="opacity-slider" min="0" max="100" value="60" data-layer="spaghetti">
+        </div>
+        <div class="layer-item" data-layer="sensors">
+            <input type="checkbox" id="layer-sensors" checked><label for="layer-sensors">Sensors</label>
+            <input type="range" class="opacity-slider" min="0" max="100" value="95" data-layer="sensors">
+        </div>
+        <div class="layer-item" data-layer="glacialLakes">
+            <input type="checkbox" id="layer-lakes"><label for="layer-lakes">Glacial Lakes</label>
+            <input type="range" class="opacity-slider" min="0" max="100" value="80" data-layer="glacialLakes">
+        </div>
+        <div id="data-cadence" class="data-cadence"></div>
+    </div>
+
+    <!-- Timeline scrubber (bottom) -->
+    <div id="timeline-panel" class="glass-panel timeline-panel">
+        <div class="timeline-controls">
+            <button id="timeline-play" class="timeline-btn">▶</button>
+            <button id="timeline-pause" class="timeline-btn" style="display:none">⏸</button>
+            <select id="timeline-speed" class="timeline-speed">
+                <option value="1">1×</option>
+                <option value="2">2×</option>
+                <option value="4" selected>4×</option>
+            </select>
+        </div>
+        <div class="timeline-track">
+            <span class="timeline-label">T-72h</span>
+            <input type="range" id="timeline-slider" min="0" max="100" value="50" class="timeline-slider">
+            <span class="timeline-label">T+10d</span>
+        </div>
+        <div class="timeline-info">
+            <span id="timeline-current">NOW</span>
+            <span id="timeline-phase" class="phase-badge">MONITORING</span>
+        </div>
+    </div>
+
+    <!-- Ensemble uncertainty panel (bottom-right) -->
+    <div id="ensemble-panel" class="glass-panel ensemble-panel" style="display:none">
+        <h3 class="panel-title">Ensemble Uncertainty</h3>
+        <canvas id="probability-fan-canvas" width="400" height="200"></canvas>
+        <div id="disagreement-badges"></div>
+        <div id="member-selector"></div>
+    </div>
+
+    <!-- What-if scenario panel (right) -->
+    <div id="scenario-panel" class="glass-panel scenario-panel" style="display:none">
+        <h3 class="panel-title">What-If Scenario</h3>
+        <div class="scenario-slider">
+            <label>Rainfall: <span id="rainfall-val">120</span>mm/24h</label>
+            <input type="range" id="rainfall-slider" min="0" max="300" value="120">
+        </div>
+        <div class="scenario-slider">
+            <label>Soil Saturation: <span id="soil-val">85</span>%</label>
+            <input type="range" id="soil-slider" min="0" max="100" value="85">
+        </div>
+        <div class="scenario-slider">
+            <label>Dam Break: T+<span id="dam-val">—</span>h</label>
+            <input type="range" id="dam-slider" min="0" max="48" value="0">
+        </div>
+        <button id="scenario-run" class="btn-primary">▶ Re-run Forecast</button>
+        <div id="scenario-diff" class="scenario-diff"></div>
+    </div>
+
+    <!-- Connection state HUD (top-left corner) -->
+    <div id="conn-hud" class="conn-hud connecting">
+        <span class="conn-dot"></span><span id="conn-label">Connecting…</span>
+        <span id="user-chip" class="user-chip"></span><button id="logout-btn" class="map-style-toggle" type="button">Sign out</button>
+        <button id="map-style-toggle" class="map-style-toggle" type="button" title="Change map style">Hybrid</button>
+    </div>
+
+    <!-- Sitrep ticker (top, below phase bar) -->
+    <div id="sitrep-ticker" class="glass-panel sitrep-ticker" style="display:none">
+        <span class="sitrep-tag">SITREP</span>
+        <span id="sitrep-text" class="sitrep-text">Awaiting situation report…</span>
+    </div>
+
+    <!-- Compound Threat Radial (signature panel, left-lower) -->
+    <div id="compound-panel" class="glass-panel compound-panel" style="display:none">
+        <h3 class="panel-title">Compound Threat</h3>
+        <canvas id="compound-radial" width="240" height="240"></canvas>
+        <div id="compound-meta" class="compound-meta"></div>
+    </div>
+
+    <!-- Forecast Skill & Benchmark (v5, left, below compound) -->
+    <div id="skill-panel" class="glass-panel skill-panel" style="display:none">
+        <h3 class="panel-title">Forecast Skill &amp; Benchmark</h3>
+        <div id="skill-body" class="skill-body"></div>
+    </div>
+
+    <!-- Agent Activity Stream (right-lower) -->
+    <div id="activity-panel" class="glass-panel activity-panel">
+        <h3 class="panel-title">Agent Activity <span id="activity-live" class="live-pip"></span></h3>
+        <div id="agent-status" class="agent-status" aria-label="Agent status"></div>
+        <div id="activity-stream" class="activity-stream"></div>
+    </div>
+
+    <!-- Live Ops: shared GPS + rescue destination messaging -->
+    <button id="live-toggle" class="glass-panel live-toggle" type="button" title="Live ops: rescue teams and users">📍 Live Ops</button>
+    <div id="live-panel" class="glass-panel live-panel" role="region" aria-label="Live ops">
+        <h3 class="panel-title">Live Ops <button id="live-close" class="live-close" type="button" aria-label="Close">✕</button></h3>
+        <div class="live-identity">
+            <select id="live-role" aria-label="Your role"><option value="user">I am a user</option><option value="rescue_team">I am a rescue team</option></select>
+            <input id="live-name" type="text" maxlength="60" placeholder="Your name / team label" aria-label="Your name or team label">
+            <small>ID: <code id="live-id"></code></small>
+            <div class="live-buttons"><button id="live-share" class="btn-primary" type="button">Share my location</button><button id="live-centre" type="button">Use map centre</button></div>
+        </div>
+        <h4 class="live-sub">Live positions</h4>
+        <div id="live-actors" class="live-list"></div>
+        <form id="dispatch-form" class="dispatch-form" style="display:none" autocomplete="off">
+            <h4 class="live-sub">Where are we going?</h4>
+            <input name="destination" required maxlength="120" placeholder="Destination (e.g. Teku Bridge)">
+            <div class="dispatch-coords"><input name="lat" type="number" step="any" min="-90" max="90" placeholder="Lat (optional)"><input name="lng" type="number" step="any" min="-180" max="180" placeholder="Lng (optional)"><input name="eta" type="number" min="0" max="1440" placeholder="ETA min"></div>
+            <input name="status" maxlength="280" placeholder="Status message (e.g. 2 boats, rescuing 6)">
+            <button class="btn-primary" type="submit">Send to everyone</button>
+        </form>
+        <h4 class="live-sub">Rescue destinations</h4>
+        <div id="dispatch-feed" class="live-list"></div>
+    </div>
+
+    <!-- Spatial "why" card (appears on click) -->
+    <div id="why-card" class="glass-panel why-card" style="display:none"></div>
+
+    <!-- Chat drawer (secondary) -->
+    <button id="chat-toggle" class="glass-panel chat-toggle">💬</button>
+    <div id="chat-drawer" class="glass-panel chat-drawer">
+        <h3 class="panel-title">Ask FloodX</h3>
+        <div id="chat-messages" class="chat-messages"></div>
+        <div class="chat-input-row">
+            <input type="text" id="chat-input" placeholder="Ask about the flood...">
+            <button id="chat-send" class="btn-primary">→</button>
+        </div>
+    </div>
+
+    <!-- Google Maps script (loaded async) -->
+    <!-- Splash Screen -->
+    <div id="splash-screen" class="splash-screen">
+        <div class="splash-content">
+            <svg class="splash-logo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+                <defs><linearGradient id="g2" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#4fc3f7"/><stop offset="100%" stop-color="#0277bd"/></linearGradient></defs>
+                <path d="M16 4c-2 0-3.5 1.2-4.2 2.8C10.8 5.6 9.2 5 7.5 5 4.5 5 2 7.5 2 10.5c0 1.2.4 2.3 1 3.2L16 28l13-14.3c.6-.9 1-2 1-3.2C30 7.5 27.5 5 24.5 5c-1.7 0-3.3.6-4.3 1.8C19.5 5.2 18 4 16 4z" fill="url(#g2)"/>
+            </svg>
+            <h2>FloodX</h2>
+            <p>Initializing Systems...</p>
+            <div class="loader-bar"><div class="loader-fill"></div></div>
+        </div>
+    </div>
+
+    <!-- Toast Notifications -->
+    <div id="toast-container" class="toast-container"></div>
+
+    <!-- Runtime config — relative URLs route through the Vite proxy (dev) or
+         the compose backend service (Docker). Override per deploy as needed. -->
+    <!-- Sign in / create account (shown until a session exists) -->
+    <div id="auth-screen" class="auth-screen" hidden>
+        <div class="auth-card glass-panel" role="dialog" aria-labelledby="auth-title">
+            <h1 id="auth-title" class="auth-brand">🌊 FloodX</h1>
+            <p class="auth-sub">Flood monitoring, prediction and response</p>
+            <div class="auth-tabs" role="tablist"><button id="auth-tab-login" type="button" class="active" role="tab">Sign in</button><button id="auth-tab-register" type="button" role="tab">Create account</button></div>
+            <form id="auth-form-login" class="auth-form">
+                <label>Email<input id="login-email" type="email" autocomplete="username" required></label>
+                <label>Password<input id="login-password" type="password" autocomplete="current-password" required></label>
+                <button class="btn-primary" type="submit">Sign in</button>
+            </form>
+            <form id="auth-form-register" class="auth-form" hidden>
+                <label>Full name<input id="reg-name" type="text" maxlength="60" autocomplete="name" required></label>
+                <label>Email<input id="reg-email" type="email" autocomplete="email" required></label>
+                <label>Password <small>(8+ characters, a letter and a number)</small><input id="reg-password" type="password" minlength="8" autocomplete="new-password" required></label>
+                <label>Confirm password<input id="reg-password2" type="password" minlength="8" autocomplete="new-password" required></label>
+                <label>I am a<select id="reg-role"><option value="user">Citizen / user</option><option value="rescue_team">Rescue team (invite code needed)</option></select></label>
+                <label id="reg-invite-row" hidden>Invite code<input id="reg-invite" type="text" maxlength="64" autocomplete="off"></label>
+                <button class="btn-primary" type="submit">Create account</button>
+            </form>
+            <div id="auth-error" class="auth-error" role="alert"></div>
+            <div class="auth-demo"><span>Try the demo:</span>
+                <button type="button" data-demo="user">Demo citizen</button><button type="button" data-demo="rescue">Demo rescue team</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+      window.FLOODX_CONFIG = {
+        apiUrl: '/api/v1',
+        wsUrl: (location.protocol === 'https:' ? 'wss' : 'ws') + '://' + location.host + '/ws/flood',
+        mapsApiKey: '%VITE_GOOGLE_MAPS_API_KEY%',
+        center: { lat: 27.7172, lng: 85.3240 },
+        zoom: 12,
+      };
+    </script>
+    <script type="module" src="/src/main.js"></script>
+</body>
+</html>
